@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>บันทึกรายจ่ายรายวัน (Cloud)</title>
+    <!-- เรียกใช้งาน Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen font-sans pb-12">
+
+    <!-- จอโหลดข้อมูลเมื่อเปิดเว็บครั้งแรก -->
+    <div id="loadingOverlay" class="fixed inset-0 bg-slate-50 z-50 flex flex-col items-center justify-center">
+        <div class="animate-spin rounded-full h-10 w-10 border-b-2 border-indigo-600"></div>
+        <p class="text-xs text-slate-500 mt-3 font-medium">กำลังโหลดข้อมูลจากคลาวด์...</p>
+    </div>
+
+    <!-- กล่องแจ้งเตือนยืนยันการลบ (Custom Confirm Modal) สำหรับแก้ปัญหามือถือบล็อกป็อปอัป -->
+    <div id="confirmModal" class="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center hidden backdrop-blur-sm">
+        <div class="bg-white rounded-2xl p-6 max-w-xs w-full mx-4 shadow-xl text-center animate-fade-in">
+            <div class="w-12 h-12 rounded-full bg-rose-50 text-rose-500 flex items-center justify-center mx-auto mb-3 text-xl">
+                ⚠️
+            </div>
+            <h4 class="text-base font-bold text-slate-800 mb-1">ยืนยันการลบ</h4>
+            <p class="text-xs text-slate-500 mb-5">คุณต้องการลบรายการนี้ใช่หรือไม่? ข้อมูลบนระบบ Cloud จะถูกลบออกถาวร</p>
+            <div class="flex gap-2">
+                <button onclick="closeConfirmModal()" class="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-2.5 rounded-xl text-xs transition active:scale-95">
+                    ยกเลิก
+                </button>
+                <button onclick="executeDelete()" class="flex-1 bg-rose-500 hover:bg-rose-600 text-white font-semibold py-2.5 rounded-xl text-xs transition active:scale-95">
+                    ลบรายการ
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="max-w-md mx-auto px-4 py-6">
+        
+        <!-- ส่วนหัวข้อหลัก และไฟแสดงสถานะการซิงค์ข้อมูลกับ Firebase -->
+        <header class="text-center mb-5">
+            <h1 class="text-2xl font-bold text-indigo-600">บันทึกรายจ่ายประจำวัน</h1>
+            <div class="flex items-center justify-center gap-1.5 mt-1">
+                <span class="text-xs text-slate-500">จัดการงบประมาณบน Cloud</span>
+                <span class="inline-block w-1.5 h-1.5 bg-emerald-500 rounded-full"></span>
+                <span id="syncStatus" class="text-[10px] text-slate-400 font-medium">กำลังเชื่อมต่อ...</span>
+            </div>
+        </header>
+
+        <!-- แถบสลับหน้า (Tabs) -->
+        <div class="flex border border-slate-200 mb-5 bg-white rounded-xl overflow-hidden shadow-sm">
+            <button onclick="switchTab('main')" id="tab-main" class="flex-1 py-3 text-center text-sm font-semibold text-indigo-600 bg-indigo-50 border-b-2 border-indigo-600 transition">
+                บันทึกปัจจุบัน
+            </button>
+            <button onclick="switchTab('history')" id="tab-history" class="flex-1 py-3 text-center text-sm font-semibold text-slate-500 hover:bg-slate-50 transition">
+                ประวัติย้อนหลัง
+            </button>
+        </div>
+
+        <!-- ================= แท็บ 1: บันทึกปัจจุบัน ================= -->
+        <div id="tabContent-main" class="space-y-4">
+            
+            <!-- ส่วนเลือก ปี/เดือน และตั้งงบประมาณ -->
+            <section class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+                <div class="grid grid-cols-2 gap-2 mb-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-500 mb-1">ปี</label>
+                        <select id="yearSelector" class="w-full p-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white"></select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-500 mb-1">เดือน</label>
+                        <select id="monthSelector" class="w-full p-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white">
+                            <option value="01">มกราคม</option>
+                            <option value="02">กุมภาพันธ์</option>
+                            <option value="03">มีนาคม</option>
+                            <option value="04">เมษายน</option>
+                            <option value="05">พฤษภาคม</option>
+                            <option value="06">มิถุนายน</option>
+                            <option value="07">กรกฎาคม</option>
+                            <option value="08">สิงหาคม</option>
+                            <option value="09">กันยายน</option>
+                            <option value="10">ตุลาคม</option>
+                            <option value="11">พฤศจิกายน</option>
+                            <option value="12">ธันวาคม</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-500 mb-1">งบประมาณ (บาท)</label>
+                        <input type="number" id="budgetInput" placeholder="ระบุงบประมาณ" class="w-full p-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm">
+                    </div>
+                    <div class="flex items-end">
+                        <button onclick="saveBudget()" class="w-full bg-indigo-600 text-white font-medium py-2.5 rounded-xl text-sm hover:bg-indigo-700 transition active:scale-95">
+                            บันทึกงบ
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ส่วนสรุปยอดเงิน -->
+            <section class="bg-gradient-to-br from-indigo-500 to-indigo-700 text-white rounded-2xl p-5 shadow-md">
+                <h2 class="text-xs opacity-80 font-semibold mb-3">สรุปสถานะการเงินประจำเดือน</h2>
+                <div class="grid grid-cols-3 gap-2 text-center">
+                    <div>
+                        <p class="text-[10px] opacity-75">งบทั้งหมด</p>
+                        <p id="sumBudget" class="text-sm font-bold">0.00 บ.</p>
+                    </div>
+                    <div>
+                        <p class="text-[10px] opacity-75">จ่ายไปแล้ว</p>
+                        <p id="sumSpent" class="text-sm font-bold">0.00 บ.</p>
+                    </div>
+                    <div>
+                        <p class="text-[10px] opacity-75">คงเหลือ</p>
+                        <p id="sumBalance" class="text-sm font-bold">0.00 บ.</p>
+                    </div>
+                </div>
+                <div class="w-full bg-white/20 h-2 rounded-full mt-4 overflow-hidden">
+                    <div id="progressBar" class="bg-emerald-400 h-full transition-all duration-300" style="width: 0%"></div>
+                </div>
+            </section>
+
+            <!-- ส่วนเพิ่ม/แก้ไขรายการค่าใช้จ่าย -->
+            <section class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+                <h3 id="formTitle" class="text-sm font-bold text-slate-700 mb-3">เพิ่มรายการจ่าย</h3>
+                <div class="space-y-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-500 mb-1">วันที่จ่ายเงิน</label>
+                        <input type="date" id="expenseDate" class="w-full p-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-500 mb-1">รายการ</label>
+                        <input type="text" id="expenseDesc" placeholder="เช่น ค่าข้าวกลางวัน, ค่าน้ำ" class="w-full p-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-500 mb-1">จำนวนเงิน (บาท)</label>
+                        <input type="number" id="expenseAmount" placeholder="0.00" class="w-full p-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm">
+                    </div>
+                    <div id="formButtons" class="flex gap-2">
+                        <button onclick="addOrUpdateExpense()" class="w-full bg-emerald-500 text-white font-semibold py-2.5 rounded-xl text-sm hover:bg-emerald-600 transition active:scale-95">
+                            บันทึกรายจ่าย
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ส่วนแสดงประวัติรายวันที่มีการคำนวณยอดรวมรายวัน -->
+            <section class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+                <h3 class="text-sm font-bold text-slate-700 mb-2">รายการใช้จ่ายรายวันในเดือนนี้</h3>
+                <div id="expenseList" class="space-y-4 max-h-80 overflow-y-auto pr-1">
+                    <!-- ข้อมูลถูกใส่โดย JavaScript -->
+                </div>
+            </section>
+
+        </div>
+
+        <!-- ================= แท็บ 2: ประวัติย้อนหลัง ================= -->
+        <div id="tabContent-history" class="hidden space-y-3">
+            <section class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+                <h3 class="text-sm font-bold text-slate-700 mb-3">สรุปประวัติย้อนหลังรายเดือน</h3>
+                <div id="historyList" class="space-y-3 max-h-[550px] overflow-y-auto pr-1">
+                    <!-- ข้อมูลถูกใส่โดย JavaScript -->
+                </div>
+            </section>
+        </div>
+        
+    </div>
+
+    <!-- สคริปต์แบบ Module สำหรับเรียกใช้งาน Firebase และฟังก์ชันแอปพลิเคชัน -->
+    <script type="module">
+        // เรียกใช้งาน Firebase Web SDK 10.x.x จาก Cloud CDN
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+        import { getAnalytics } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-analytics.js";
+        import { getFirestore, doc, setDoc, getDocs, collection, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+        // กำหนดค่าคอนฟิก Firebase
+        const firebaseConfig = {
+            apiKey: "AIzaSyCXSWM419rJYrzi-ICFj9HJxWLiPICbJHc",
+            authDomain: "l-boss.firebaseapp.com",
+            projectId: "l-boss",
+            storageBucket: "l-boss.firebasestorage.app",
+            messagingSenderId: "1038706773779",
+            appId: "1:1038706773779:web:454286f6d789fd6280d4e6",
+            measurementId: "G-R3MST7FWGY"
+        };
+
+        // ตั้งค่าเริ่มต้น Firebase และ Cloud Firestore
+        const app = initializeApp(firebaseConfig);
+        const analytics = getAnalytics(app);
+        const db = getFirestore(app);
+
+        // ตัวแปร Local Cache
+        let localBudgets = {};
+        let localExpenses = [];
+        let editId = null; 
+        let idToDelete = null; // ตัวแปรเก็บ ID ชั่วคราวที่จะทำการลบ
+
+        const yearSelector = document.getElementById('yearSelector');
+        const monthSelector = document.getElementById('monthSelector');
+        const budgetInput = document.getElementById('budgetInput');
+        const expenseDate = document.getElementById('expenseDate');
+        const expenseDesc = document.getElementById('expenseDesc');
+        const expenseAmount = document.getElementById('expenseAmount');
+
+        // ตั้งค่าเริ่มต้นเวลาปัจจุบัน
+        const today = new Date();
+        const currentYear = today.getFullYear();
+        const currentMonth = String(today.getMonth() + 1).padStart(2, '0');
+        const currentFullDate = today.toISOString().slice(0, 10);
+
+        // สร้างรายการปี ค.ศ. แบบตัวเลขล้วน
+        for (let y = currentYear - 5; y <= currentYear + 5; y++) {
+            const opt = document.createElement('option');
+            opt.value = y;
+            opt.textContent = y;
+            if (y === currentYear) opt.selected = true;
+            yearSelector.appendChild(opt);
+        }
+
+        monthSelector.value = currentMonth;
+        expenseDate.value = currentFullDate;
+
+        // จัดการปรับแต่งสีสถานะการเชื่อมต่อ
+        function showSyncStatus(text, statusType = 'normal') {
+            const el = document.getElementById('syncStatus');
+            if (el) {
+                el.textContent = text;
+                if (statusType === 'error') {
+                    el.className = "text-[10px] text-rose-500 font-medium";
+                } else if (statusType === 'syncing') {
+                    el.className = "text-[10px] text-amber-500 font-medium";
+                } else {
+                    el.className = "text-[10px] text-slate-400 font-medium";
+                }
+            }
+        }
+
+        // โหลดข้อมูลทั้งหมดจากคลาวด์ Firebase ขึ้นมาเก็บในเครื่องเมื่อเริ่มต้นใช้งาน
+        async function loadInitialData() {
+            try {
+                showSyncStatus('กำลังโหลด...', 'syncing');
+                
+                // 1. ดึงข้อมูลฝั่งงบประมาณทั้งหมด
+                const budgetSnap = await getDocs(collection(db, "budgets"));
+                budgetSnap.forEach(docSnap => {
+                    localBudgets[docSnap.id] = docSnap.data().amount;
+                });
+
+                // 2. ดึงข้อมูลประวัติรายจ่ายทั้งหมด
+                const expenseSnap = await getDocs(collection(db, "expenses"));
+                localExpenses = [];
+                expenseSnap.forEach(docSnap => {
+                    localExpenses.push({
+                        id: docSnap.id,
+                        ...docSnap.data()
+                    });
+                });
+
+                showSyncStatus('ซิงค์เรียบร้อย');
+                document.getElementById('loadingOverlay').classList.add('hidden');
+                render();
+            } catch (error) {
+                console.error("Firebase load error: ", error);
+                showSyncStatus('ซิงค์ล้มเหลว', 'error');
+                alert("ระบบโหลดข้อมูลไม่สำเร็จ กรุณาตั้งค่าความปลอดภัยของ Firestore (Rules) ให้เปิดสิทธิ์การเข้าถึงข้อมูล");
+                document.getElementById('loadingOverlay').classList.add('hidden');
+                render();
+            }
+        }
+
+        // แปลงฟอร์แมตวันภาษาไทยให้ใช้ปีตัวเลขล้วน โดยไม่มีคำว่า ค.ศ. หรือ พ.ศ.
+        function formatADDate(dateStr) {
+            const dateObj = new Date(dateStr);
+            const day = String(dateObj.getDate()).padStart(2, '0');
+            const monthNamesShort = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+            const month = monthNamesShort[dateObj.getMonth()];
+            const year = dateObj.getFullYear();
+            return `${day} ${month} ${year}`;
+        }
+
+        // ฟังก์ชัน บันทึกงบประมาณ (และซิงค์ Firebase)
+        async function saveBudget() {
+            const selectedYM = `${yearSelector.value}-${monthSelector.value}`;
+            const budgetVal = parseFloat(budgetInput.value) || 0;
+            
+            // อัปเดตฝั่งเครื่องทันที
+            localBudgets[selectedYM] = budgetVal;
+            render();
+
+            try {
+                showSyncStatus('กำลังบันทึกงบ...', 'syncing');
+                // อัปเดตไปยัง Firebase
+                await setDoc(doc(db, "budgets", selectedYM), { amount: budgetVal });
+                showSyncStatus('บันทึกงบเรียบร้อยแล้ว');
+            } catch (error) {
+                console.error(error);
+                showSyncStatus('บันทึกงบล้มเหลว', 'error');
+            }
+        }
+
+        // ฟังก์ชัน บันทึก/แก้ไขข้อมูลรายจ่ายรายวัน (และซิงค์ Firebase)
+        async function addOrUpdateExpense() {
+            const dateVal = expenseDate.value;
+            const descVal = expenseDesc.value.trim();
+            const amountVal = parseFloat(expenseAmount.value) || 0;
+
+            if (!dateVal || !descVal || amountVal <= 0) {
+                alert('กรุณากรอกข้อมูลวันที่ รายการ และจำนวนเงินให้ถูกต้อง');
+                return;
+            }
+
+            try {
+                showSyncStatus('กำลังส่งข้อมูล...', 'syncing');
+                if (editId) {
+                    const idToUpdate = editId;
+                    
+                    // อัปเดตข้อมูล Local Cache ฝั่งผู้ใช้ทันที
+                    localExpenses = localExpenses.map(item => {
+                        if (item.id === editId) {
+                            return { ...item, date: dateVal, desc: descVal, amount: amountVal };
+                        }
+                        return item;
+                    });
+                    
+                    cancelEdit();
+                    render();
+
+                    // ทำการซิงค์ข้อมูลกับ Firebase
+                    await setDoc(doc(db, "expenses", idToUpdate), { date: dateVal, desc: descVal, amount: amountVal });
+                    showSyncStatus('อัปเดตสำเร็จ');
+                } else {
+                    const newId = Date.now().toString();
+                    const newExpense = {
+                        id: newId,
+                        date: dateVal,
+                        desc: descVal,
+                        amount: amountVal
+                    };
+
+                    // บันทึกที่เครื่องก่อนทันที
+                    localExpenses.push(newExpense);
+                    expenseDesc.value = '';
+                    expenseAmount.value = '';
+                    render();
+
+                    // ซิงค์บันทึกใหม่ไปที่คลาวด์
+                    await setDoc(doc(db, "expenses", newId), { date: dateVal, desc: descVal, amount: amountVal });
+                    showSyncStatus('บันทึกสำเร็จ');
+                }
+            } catch (error) {
+                console.error(error);
+                showSyncStatus('บันทึกล้มเหลว', 'error');
+            }
+        }
+
+        // แสดงสัญลักษณ์ดินสอเพื่อเริ่มการแก้ไข
+        function startEdit(id) {
+            const item = localExpenses.find(e => e.id === id);
+            if (!item) return;
+
+            editId = item.id;
+            expenseDate.value = item.date;
+            expenseDesc.value = item.desc;
+            expenseAmount.value = item.amount;
+
+            document.getElementById('formTitle').textContent = 'แก้ไขรายการจ่าย';
+            const btnContainer = document.getElementById('formButtons');
+            btnContainer.innerHTML = `
+                <button onclick="addOrUpdateExpense()" class="flex-1 bg-amber-500 text-white font-semibold py-2.5 rounded-xl text-sm hover:bg-amber-600 transition active:scale-95">
+                    บันทึกการแก้ไข
+                </button>
+                <button onclick="cancelEdit()" class="flex-1 bg-slate-300 text-slate-700 font-semibold py-2.5 rounded-xl text-sm hover:bg-slate-400 transition active:scale-95">
+                    ยกเลิก
+                </button>
+            `;
+
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // ยกเลิกสถานะโหมดแก้ไขข้อมูล
+        function cancelEdit() {
+            editId = null;
+            document.getElementById('formTitle').textContent = 'เพิ่มรายการจ่าย';
+            expenseDesc.value = '';
+            expenseAmount.value = '';
+            
+            handlePeriodChange();
+
+            const btnContainer = document.getElementById('formButtons');
+            btnContainer.innerHTML = `
+                <button onclick="addOrUpdateExpense()" class="w-full bg-emerald-500 text-white font-semibold py-2.5 rounded-xl text-sm hover:bg-emerald-600 transition active:scale-95">
+                    บันทึกรายจ่าย
+                </button>
+            `;
+        }
+
+        // เปิดกล่องแจ้งเตือนการลบ (แทนการใช้ confirm ดั้งเดิม)
+        function deleteExpense(id) {
+            if (editId === id) {
+                cancelEdit();
+            }
+            idToDelete = id;
+            document.getElementById('confirmModal').classList.remove('hidden');
+        }
+
+        // ปิดกล่องแจ้งเตือนการลบ
+        function closeConfirmModal() {
+            idToDelete = null;
+            document.getElementById('confirmModal').classList.add('hidden');
+        }
+
+        // ทำการลบข้อมูลจริงเมื่อยืนยันในกล่อง HTML Confirm (และซิงค์ Firebase)
+        async function executeDelete() {
+            if (!idToDelete) return;
+            const id = idToDelete;
+            closeConfirmModal();
+
+            // อัปเดต Local Cache เพื่อความเร็วในการแสดงผล
+            localExpenses = localExpenses.filter(item => item.id !== id);
+            render();
+
+            try {
+                showSyncStatus('กำลังลบข้อมูล...', 'syncing');
+                await deleteDoc(doc(db, "expenses", id));
+                showSyncStatus('ลบเสร็จสิ้น');
+            } catch (error) {
+                console.error(error);
+                showSyncStatus('ลบล้มเหลว', 'error');
+            }
+        }
+
+        // จัดการปรับค่าตัวเลือกช่วงวัน
+        function handlePeriodChange() {
+            const selectedYM = `${yearSelector.value}-${monthSelector.value}`;
+            const todayYM = new Date().toISOString().slice(0, 7);
+            
+            if (selectedYM === todayYM) {
+                expenseDate.value = new Date().toISOString().slice(0, 10);
+            } else {
+                expenseDate.value = `${selectedYM}-01`;
+            }
+            render();
+        }
+
+        // ประมวลผลและวาดหน้าจอแสดงผลในแท็บปัจจุบัน
+        function render() {
+            const selectedYM = `${yearSelector.value}-${monthSelector.value}`;
+
+            // จัดการข้อมูลแสดงในส่วนงบประมาณ
+            const currentBudget = localBudgets[selectedYM] || 0;
+            budgetInput.value = currentBudget || '';
+
+            const filteredExpenses = localExpenses.filter(item => item.date.startsWith(selectedYM));
+            const totalSpent = filteredExpenses.reduce((sum, item) => sum + item.amount, 0);
+            const remaining = currentBudget - totalSpent;
+
+            document.getElementById('sumBudget').textContent = currentBudget.toLocaleString('th-TH', { minimumFractionDigits: 2 }) + ' บ.';
+            document.getElementById('sumSpent').textContent = totalSpent.toLocaleString('th-TH', { minimumFractionDigits: 2 }) + ' บ.';
+            
+            const sumBalanceEl = document.getElementById('sumBalance');
+            sumBalanceEl.textContent = remaining.toLocaleString('th-TH', { minimumFractionDigits: 2 }) + ' บ.';
+            if (remaining < 0) {
+                sumBalanceEl.className = "text-sm font-bold text-red-300";
+            } else {
+                sumBalanceEl.className = "text-sm font-bold text-emerald-300";
+            }
+
+            // แสดงแอนิเมชันความคืบหน้างบประมาณ
+            const progressBar = document.getElementById('progressBar');
+            if (currentBudget > 0) {
+                let percent = (totalSpent / currentBudget) * 100;
+                if (percent > 100) percent = 100;
+                progressBar.style.width = percent + '%';
+                if (percent >= 90) {
+                    progressBar.className = "bg-rose-500 h-full transition-all duration-300";
+                } else if (percent >= 70) {
+                    progressBar.className = "bg-amber-400 h-full transition-all duration-300";
+                } else {
+                    progressBar.className = "bg-emerald-400 h-full transition-all duration-300";
+                }
+            } else {
+                progressBar.style.width = '0%';
+            }
+
+            // ประมวลกลุ่มข้อมูลยอดใช้จ่ายรวมแต่ละวัน
+            const listContainer = document.getElementById('expenseList');
+            listContainer.innerHTML = '';
+
+            if (filteredExpenses.length === 0) {
+                listContainer.innerHTML = `<p class="text-xs text-slate-400 text-center py-6">ไม่มีข้อมูลรายการใช้จ่ายในเดือนนี้</p>`;
+                return;
+            }
+
+            const grouped = {};
+            filteredExpenses.forEach(item => {
+                if (!grouped[item.date]) {
+                    grouped[item.date] = [];
+                }
+                grouped[item.date].push(item);
+            });
+
+            const sortedDates = Object.keys(grouped).sort((a, b) => new Date(b) - new Date(a));
+
+            sortedDates.forEach(date => {
+                const formattedDate = formatADDate(date);
+                const dayTotal = grouped[date].reduce((sum, item) => sum + item.amount, 0);
+
+                const dayGroupDiv = document.createElement('div');
+                dayGroupDiv.className = "space-y-1";
+                dayGroupDiv.innerHTML = `
+                    <div class="flex justify-between items-center bg-slate-100 px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600">
+                        <span>${formattedDate}</span>
+                        <span class="text-indigo-600">รวมรายจ่าย: ${dayTotal.toLocaleString('th-TH', { minimumFractionDigits: 2 })} บ.</span>
+                    </div>
+                `;
+
+                grouped[date].forEach(item => {
+                    const itemEl = document.createElement('div');
+                    itemEl.className = "flex justify-between items-center bg-white px-3 py-2 rounded-lg border border-slate-100 text-xs ml-1";
+                    itemEl.innerHTML = `
+                        <span class="font-medium text-slate-700">${item.desc}</span>
+                        <div class="flex items-center gap-1.5">
+                            <span class="font-bold text-slate-800 mr-1">${item.amount.toLocaleString('th-TH', { minimumFractionDigits: 2 })} บ.</span>
+                            <!-- ขยายพื้นที่สัมผัสปุ่มแก้ไขให้สะดวกต่อนิ้วมือ -->
+                            <button onclick="startEdit('${item.id}')" class="text-slate-500 hover:text-amber-500 hover:bg-slate-100 transition p-2.5 rounded-xl" title="แก้ไข">
+                                ✏️
+                            </button>
+                            <!-- ขยายพื้นที่สัมผัสปุ่มลบให้สะดวกต่อนิ้วมือ -->
+                            <button onclick="deleteExpense('${item.id}')" class="text-slate-500 hover:text-rose-500 hover:bg-slate-100 transition p-2.5 rounded-xl font-bold text-sm" title="ลบ">
+                                ✕
+                            </button>
+                        </div>
+                    `;
+                    dayGroupDiv.appendChild(itemEl);
+                });
+
+                listContainer.appendChild(dayGroupDiv);
+            });
+        }
+
+        // แสดงประวัติรายเดือนในแท็บ 2
+        function renderHistory() {
+            const historyContainer = document.getElementById('historyList');
+            historyContainer.innerHTML = '';
+
+            const allMonths = new Set();
+            Object.keys(localBudgets).forEach(m => allMonths.add(m));
+            localExpenses.forEach(e => {
+                const ym = e.date.slice(0, 7);
+                allMonths.add(ym);
+            });
+
+            const sortedMonths = Array.from(allMonths).sort().reverse();
+
+            if (sortedMonths.length === 0) {
+                historyContainer.innerHTML = `<p class="text-xs text-slate-400 text-center py-8">ไม่พบประวัติการบันทึกข้อมูลของเดือนที่ผ่านมา</p>`;
+                return;
+            }
+
+            const monthNames = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
+
+            sortedMonths.forEach(m => {
+                const [year, month] = m.split('-');
+                const monthName = monthNames[parseInt(month) - 1];
+
+                const budget = localBudgets[m] || 0;
+                const monthExpenses = localExpenses.filter(e => e.date.startsWith(m));
+                const totalSpent = monthExpenses.reduce((sum, e) => sum + e.amount, 0);
+                const remaining = budget - totalSpent;
+
+                const card = document.createElement('div');
+                card.className = "bg-white rounded-xl p-4 border border-slate-100 shadow-sm space-y-2";
+                card.innerHTML = `
+                    <div class="flex justify-between items-center border-b border-slate-100 pb-2">
+                        <span class="text-xs font-bold text-slate-700">${monthName} ${year}</span>
+                        <button onclick="viewMonthDetails('${year}', '${month}')" class="text-[10px] text-indigo-600 font-bold hover:underline">
+                            แก้ไข / ดูรายละเอียด ➔
+                        </button>
+                    </div>
+                    <div class="grid grid-cols-3 gap-1 text-center text-xs">
+                        <div>
+                            <p class="text-[9px] text-slate-400">งบประมาณ</p>
+                            <p class="font-bold text-slate-600">${budget.toLocaleString('th-TH')} บ.</p>
+                        </div>
+                        <div>
+                            <p class="text-[9px] text-slate-400">ใช้จ่ายรวม</p>
+                            <p class="font-bold text-slate-600">${totalSpent.toLocaleString('th-TH')} บ.</p>
+                        </div>
+                        <div>
+                            <p class="text-[9px] text-slate-400">คงเหลือ</p>
+                            <p class="font-bold ${remaining < 0 ? 'text-red-500' : 'text-emerald-600'}">${remaining.toLocaleString('th-TH')} บ.</p>
+                        </div>
+                    </div>
+                `;
+                historyContainer.appendChild(card);
+            });
+        }
+
+        // เชื่อมโยงประวัติกลับไปยังหน้าหลักเพื่อดูข้อมูลรายปี-เดือนนั้น ๆ
+        function viewMonthDetails(year, month) {
+            yearSelector.value = year;
+            monthSelector.value = month;
+            switchTab('main');
+            handlePeriodChange();
+        }
+
+        // จัดการสลับแท็บ
+        function switchTab(tab) {
+            if (editId) {
+                cancelEdit();
+            }
+
+            const mainContent = document.getElementById('tabContent-main');
+            const historyContent = document.getElementById('tabContent-history');
+            const tabMainBtn = document.getElementById('tab-main');
+            const tabHistoryBtn = document.getElementById('tab-history');
+            
+            if (tab === 'main') {
+                mainContent.classList.remove('hidden');
+                historyContent.classList.add('hidden');
+                tabMainBtn.className = "flex-1 py-3 text-center text-sm font-semibold text-indigo-600 bg-indigo-50 border-b-2 border-indigo-600 transition";
+                tabHistoryBtn.className = "flex-1 py-3 text-center text-sm font-semibold text-slate-500 hover:bg-slate-50 transition";
+                render();
+            } else {
+                mainContent.classList.add('hidden');
+                historyContent.classList.remove('hidden');
+                tabMainBtn.className = "flex-1 py-3 text-center text-sm font-semibold text-slate-500 hover:bg-slate-50 transition";
+                tabHistoryBtn.className = "flex-1 py-3 text-center text-sm font-semibold text-indigo-600 bg-indigo-50 border-b-2 border-indigo-600 transition";
+                renderHistory();
+            }
+        }
+
+        // ลงทะเบียนฟังก์ชันเพื่อให้รองรับการเรียกใช้งานในลักษณะ Event Handler ฝั่ง HTML
+        window.addOrUpdateExpense = addOrUpdateExpense;
+        window.saveBudget = saveBudget;
+        window.startEdit = startEdit;
+        window.cancelEdit = cancelEdit;
+        window.deleteExpense = deleteExpense;
+        window.closeConfirmModal = closeConfirmModal;
+        window.executeDelete = executeDelete;
+        window.switchTab = switchTab;
+        window.viewMonthDetails = viewMonthDetails;
+
+        yearSelector.addEventListener('change', handlePeriodChange);
+        monthSelector.addEventListener('change', handlePeriodChange);
+
+        // โหลดข้อมูลเริ่มต้นหลังติดตั้งหน้าจอเสร็จสิ้น
+        loadInitialData();
+    </script>
+</body>
+</html>
